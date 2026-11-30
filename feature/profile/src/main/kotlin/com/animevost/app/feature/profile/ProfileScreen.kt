@@ -60,7 +60,7 @@ import com.animevost.app.core.ui.components.SectionHeader
 @Composable
 fun ProfileScreen(
     onNavigateToLogin: () -> Unit,
-    onAnimeClick: (String) -> Unit,
+    onAnimeClick: (AnimePreview) -> Unit,
     onNavigateToFavorites: () -> Unit,
     onNavigateToSettings: () -> Unit,
     viewModel: ProfileViewModel = hiltViewModel(),
@@ -174,7 +174,7 @@ private fun GuestContent(
 private fun LoggedInContent(
     state: ProfileUiState,
     onLogout: () -> Unit,
-    onAnimeClick: (String) -> Unit,
+    onAnimeClick: (AnimePreview) -> Unit,
     onAnimeVisible: (AnimePreview) -> Unit,
     onNavigateToFavorites: () -> Unit,
     modifier: Modifier = Modifier,
@@ -342,7 +342,7 @@ private fun LoggedInContent(
 @Composable
 private fun AnimeHorizontalRow(
     items: List<AnimePreview>,
-    onAnimeClick: (String) -> Unit,
+    onAnimeClick: (AnimePreview) -> Unit,
     onAnimeVisible: (AnimePreview) -> Unit = {},
 ) {
     LazyRow(
@@ -355,7 +355,7 @@ private fun AnimeHorizontalRow(
             }
             AnimeCard(
                 anime = anime,
-                onClick = { onAnimeClick(anime.url) },
+                onClick = { onAnimeClick(anime) },
                 modifier = Modifier.width(110.dp),
             )
         }

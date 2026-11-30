@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CollectionsScreen(
-    onAnimeClick: (String) -> Unit,
+    onAnimeClick: (AnimePreview) -> Unit,
     onContinueClick: (ContinueWatchingItem) -> Unit,
     viewModel: CollectionsViewModel = hiltViewModel(),
 ) {
@@ -261,7 +261,7 @@ private fun LibraryContent(
     gridState: LazyGridState,
     contentPadding: PaddingValues,
     showDashboard: Boolean,
-    onAnimeClick: (String) -> Unit,
+    onAnimeClick: (AnimePreview) -> Unit,
     onContinueClick: (ContinueWatchingItem) -> Unit,
     onAnimeVisible: (AnimePreview) -> Unit,
     onFilterSelected: (LibraryFilter) -> Unit,
@@ -343,7 +343,7 @@ private fun LibraryContent(
                 }
                 LibraryGridCard(
                     item = item,
-                    onClick = { onAnimeClick(item.anime.url) },
+                    onClick = { onAnimeClick(item.anime) },
                 )
             }
         }

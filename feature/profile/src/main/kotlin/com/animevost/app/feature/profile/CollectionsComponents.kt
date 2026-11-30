@@ -416,12 +416,11 @@ internal fun LibraryGridCard(
             }
         }
         if (item.isFavorite && item.listStatus == null) {
-            Surface(
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(7.dp),
-                shape = RoundedCornerShape(50),
-                color = Color.Black.copy(alpha = 0.55f),
+                    .padding(7.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50)),
             ) {
                 Icon(
                     imageVector = Icons.Filled.Favorite,

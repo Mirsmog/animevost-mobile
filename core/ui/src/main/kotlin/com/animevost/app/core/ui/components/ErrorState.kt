@@ -26,6 +26,25 @@ fun ErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    ErrorState(title = "Что-то пошло не так", message = message, modifier = modifier) {
+        OutlinedButton(
+            onClick = onRetry,
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.primary,
+            ),
+        ) {
+            Text("Попробовать снова")
+        }
+    }
+}
+
+@Composable
+fun ErrorState(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    actions: @Composable () -> Unit,
+) {
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -41,7 +60,7 @@ fun ErrorState(
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "Что-то пошло не так",
+            text = title,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground,
         )
@@ -53,13 +72,6 @@ fun ErrorState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(modifier = Modifier.height(24.dp))
-        OutlinedButton(
-            onClick = onRetry,
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.primary,
-            ),
-        ) {
-            Text("Попробовать снова")
-        }
+        actions()
     }
 }

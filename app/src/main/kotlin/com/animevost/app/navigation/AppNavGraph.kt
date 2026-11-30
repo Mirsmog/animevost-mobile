@@ -32,6 +32,7 @@ import com.animevost.app.UpdateState
 import com.animevost.app.feature.auth.LoginScreen
 import com.animevost.app.feature.auth.RegisterScreen
 import com.animevost.app.feature.catalog.FilteredListScreen
+import com.animevost.app.feature.detail.DETAIL_NEWS_ID
 import com.animevost.app.feature.detail.DetailScreen
 import com.animevost.app.feature.home.HomeScreen
 import com.animevost.app.feature.player.PlayerScreen
@@ -138,8 +139,8 @@ fun AppNavGraph(
             }
             composable(Screen.Favorites.route) {
                 CollectionsScreen(
-                    onAnimeClick = { url ->
-                        navController.navigate(NavRoutes.animeDetail(url))
+                    onAnimeClick = { anime ->
+                        navController.navigate(NavRoutes.animeDetail(anime.url, anime.id))
                     },
                     onContinueClick = { item ->
                         navController.navigate(
@@ -162,7 +163,7 @@ fun AppNavGraph(
             composable(Screen.Profile.route) {
                 ProfileScreen(
                     onNavigateToLogin = { navController.navigate(NavRoutes.LOGIN) },
-                    onAnimeClick = { url -> navController.navigate(NavRoutes.animeDetail(url)) },
+                    onAnimeClick = { anime -> navController.navigate(NavRoutes.animeDetail(anime.url, anime.id)) },
                     onNavigateToFavorites = {
                         navController.navigate(Screen.Favorites.route) {
                             launchSingleTop = true
@@ -198,6 +199,10 @@ fun AppNavGraph(
                 route = NavRoutes.ANIME_DETAIL,
                 arguments = listOf(
                     navArgument("url") { type = NavType.StringType },
+                    navArgument(DETAIL_NEWS_ID) {
+                        type = NavType.IntType
+                        defaultValue = 0
+                    },
                 ),
             ) { backStackEntry ->
                 val url = Uri.decode(backStackEntry.arguments?.getString("url") ?: "")
@@ -207,8 +212,21 @@ fun AppNavGraph(
                     enableNotifications = enableNotifications,
                     animeUrl = url,
                     onBack = { navController.popBackStack() },
-                    onPlayEpisode = { episode, startFromBeginning ->
-                        navController.navigate(NavRoutes.player(episode.videoId, episode.name, url, startFromBeginning))
+                    onEntryRemoved = {
+                        if (
+                            navController.currentBackStackEntry == backStackEntry &&
+                            !navController.popBackStack(Screen.Favorites.route, inclusive = false)
+                        ) {
+                            navController.navigate(Screen.Favorites.route) {
+                                popUpTo(NavRoutes.ANIME_DETAIL) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        }
+                    },
+                    onPlayEpisode = { episode, startFromBeginning, animeUrl ->
+                        navController.navigate(
+                            NavRoutes.player(episode.videoId, episode.name, animeUrl, startFromBeginning),
+                        )
                     },
                     onGenreClick = { genre ->
                         navController.navigate(NavRoutes.filteredList("genre", genre, genre))

@@ -9,6 +9,8 @@ import com.animevost.app.core.domain.model.Episode
 import com.animevost.app.core.domain.model.VideoSource
 import com.animevost.app.core.domain.model.WatchAction
 
+const val DETAIL_NEWS_ID = "newsId"
+
 internal const val EPISODES_PER_RANGE = 50
 
 internal fun lastEpisodeRangeStart(episodeCount: Int): Int =
@@ -18,7 +20,8 @@ data class DetailUiState(
     val anime: AnimeDetail? = null,
     val animeUrl: String = "",
     val isLoading: Boolean = false,
-    val error: String? = null,
+    val error: DetailLoadError? = null,
+    val entryRemoval: EntryRemoval = EntryRemoval.Idle,
     val isFavorite: Boolean = false,
     val areFavoriteNotificationsEnabled: Boolean = true,
     val isFavoriteNotificationMuted: Boolean = false,
@@ -56,6 +59,7 @@ sealed interface DetailEvent {
     data class LoadAnime(val url: String) : DetailEvent
     data class RateAnime(val rating: Int) : DetailEvent
     data object ToggleFavorite : DetailEvent
+    data class RemoveMissingEntry(val entry: MissingLibraryEntry) : DetailEvent
     data object ToggleFavoriteNotification : DetailEvent
     data object ToggleDescription : DetailEvent
     data object LoadMoreComments : DetailEvent
@@ -79,6 +83,18 @@ sealed interface DetailEvent {
     data class SetWatchStatus(val status: AnimeStatus?) : DetailEvent
     data class SelectEpisodeRange(val start: Int) : DetailEvent
 }
+
+sealed interface DetailLoadError {
+    data class NotFound(val entries: List<MissingLibraryEntry>) : DetailLoadError
+    data object Unavailable : DetailLoadError
+}
+
+sealed interface MissingLibraryEntry {
+    data class Favorite(val newsId: Int) : MissingLibraryEntry
+    data class WatchList(val newsId: Int, val status: AnimeStatus) : MissingLibraryEntry
+}
+
+enum class EntryRemoval { Idle, Removing, Removed }
 
 sealed interface DetailEffect {
     data class ShowSnackbar(val message: String) : DetailEffect

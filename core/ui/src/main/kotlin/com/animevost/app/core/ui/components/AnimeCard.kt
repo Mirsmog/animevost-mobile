@@ -52,6 +52,7 @@ fun AnimeCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(8.dp),
 ) {
+    val title = anime.title.ifBlank { "Без названия" }
     val episodeCount = remember(anime.episodeInfo) { extractEpisodeCount(anime.episodeInfo) }
     val hasStats = anime.rating > 0 || anime.viewCount > 0 || anime.commentCount > 0
     val context = LocalContext.current
@@ -69,7 +70,7 @@ fun AnimeCard(
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .crossfade(true)
                 .build(),
-            contentDescription = anime.title,
+            contentDescription = title,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
         )
@@ -117,7 +118,7 @@ fun AnimeCard(
                 .padding(horizontal = 8.dp, vertical = 8.dp),
         ) {
             Text(
-                text = anime.title,
+                text = title,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,

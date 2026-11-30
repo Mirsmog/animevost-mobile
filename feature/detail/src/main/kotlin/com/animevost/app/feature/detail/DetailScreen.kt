@@ -142,7 +142,8 @@ fun DetailScreen(
     enableNotifications: (animeId: Int) -> Unit,
     animeUrl: String,
     onBack: () -> Unit,
-    onPlayEpisode: (episode: Episode, startFromBeginning: Boolean) -> Unit,
+    onEntryRemoved: () -> Unit,
+    onPlayEpisode: (episode: Episode, startFromBeginning: Boolean, animeUrl: String) -> Unit,
     onGenreClick: (String) -> Unit,
     onRelatedClick: (String) -> Unit,
     viewModel: DetailViewModel = hiltViewModel(),
@@ -152,6 +153,10 @@ fun DetailScreen(
 
     LaunchedEffect(animeUrl) {
         viewModel.onEvent(DetailEvent.LoadAnime(animeUrl))
+    }
+
+    LaunchedEffect(state.entryRemoval) {
+        if (state.entryRemoval == EntryRemoval.Removed) onEntryRemoved()
     }
 
     LaunchedEffect(Unit) {
@@ -190,14 +195,36 @@ fun DetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            val error = state.error
+            val anime = state.anime
             when {
                 state.isLoading -> LoadingState()
-                state.error != null -> ErrorState(
-                    message = state.error!!,
+                error is DetailLoadError.NotFound -> ErrorState(
+                    title = "Аниме не найдено",
+                    message = "Возможно, страницу удалили или перенесли.",
+                ) {
+                    error.entries.forEachIndexed { index, entry ->
+                        if (index > 0) Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { viewModel.onEvent(DetailEvent.RemoveMissingEntry(entry)) },
+                            enabled = state.entryRemoval == EntryRemoval.Idle,
+                        ) {
+                            Text(
+                                when (entry) {
+                                    is MissingLibraryEntry.Favorite -> "Убрать из избранного"
+                                    is MissingLibraryEntry.WatchList -> "Убрать из списка «${entry.status.label}»"
+                                },
+                            )
+                        }
+                    }
+                    TextButton(onClick = onBack) { Text("Назад") }
+                }
+                error == DetailLoadError.Unavailable -> ErrorState(
+                    message = "Не удалось загрузить страницу аниме.",
                     onRetry = { viewModel.onEvent(DetailEvent.LoadAnime(animeUrl)) },
                 )
-                state.anime != null -> DetailContent(
-                    anime = state.anime!!,
+                anime != null -> DetailContent(
+                    anime = anime,
                     isFavorite = state.isFavorite,
                     supportsNotifications = supportsNotifications,
                     areFavoriteNotificationsEnabled = state.areFavoriteNotificationsEnabled && notificationsAllowed,
@@ -232,7 +259,9 @@ fun DetailScreen(
                     onRate = { viewModel.onEvent(DetailEvent.RateAnime(it)) },
                     onToggleDescription = { viewModel.onEvent(DetailEvent.ToggleDescription) },
                     onSetWatchStatus = { viewModel.onEvent(DetailEvent.SetWatchStatus(it)) },
-                    onPlayEpisode = onPlayEpisode,
+                    onPlayEpisode = { episode, startFromBeginning ->
+                        onPlayEpisode(episode, startFromBeginning, anime.url)
+                    },
                     onShowDownloadSheet = { episode ->
                         viewModel.onEvent(DetailEvent.ShowDownloadSheet(episode))
                     },

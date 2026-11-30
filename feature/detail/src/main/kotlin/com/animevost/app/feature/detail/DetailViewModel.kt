@@ -1,6 +1,7 @@
 package com.animevost.app.feature.detail
 
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.animevost.app.core.domain.model.AnimeDetail
@@ -13,6 +14,7 @@ import com.animevost.app.core.domain.model.CommentScope
 import com.animevost.app.core.domain.model.Episode
 import com.animevost.app.core.domain.model.VideoSource
 import com.animevost.app.core.domain.model.nextWatchAction
+import com.animevost.app.core.domain.repository.AnimeNotFoundException
 import com.animevost.app.core.domain.repository.AuthRepository
 import com.animevost.app.core.domain.repository.EpisodeDownloadManager
 import com.animevost.app.core.domain.repository.FavoriteRepository
@@ -30,12 +32,14 @@ import com.animevost.app.core.domain.usecase.GetEpisodeDownloadSourcesUseCase
 import com.animevost.app.core.domain.usecase.RateAnimeUseCase
 import com.animevost.app.core.domain.usecase.ReportCommentUseCase
 import com.animevost.app.core.domain.usecase.ToggleFavoriteUseCase
+import com.animevost.app.core.domain.util.AnimeVostUrls.animeResolverPath
 import com.animevost.app.core.domain.util.Result
 import com.animevost.app.core.domain.util.onError
 import com.animevost.app.core.domain.util.onSuccess
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -43,6 +47,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -51,6 +56,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class DetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
     private val getAnimeDetailUseCase: GetAnimeDetailUseCase,
     private val toggleFavoriteUseCase: ToggleFavoriteUseCase,
     private val favoriteRepository: FavoriteRepository,
@@ -70,6 +76,8 @@ class DetailViewModel @Inject constructor(
     private val featureFlagsRepository: FeatureFlagsRepository,
 ) : ViewModel() {
 
+    private val savedNewsId = savedStateHandle.get<Int>(DETAIL_NEWS_ID)?.takeIf { it > 0 }
+    private var loadJob: Job? = null
     private var favoriteNotificationsEnabled = true
     private var mutedFavoriteIds = emptySet<Int>()
     private val commentPageCache = mutableMapOf<Int, CommentPage>()
@@ -122,6 +130,7 @@ class DetailViewModel @Inject constructor(
             is DetailEvent.LoadAnime -> loadAnime(event.url)
             is DetailEvent.RateAnime -> rateAnime(event.rating)
             is DetailEvent.ToggleFavorite -> toggleFavorite()
+            is DetailEvent.RemoveMissingEntry -> removeMissingEntry(event.entry)
             is DetailEvent.ToggleFavoriteNotification -> toggleFavoriteNotification()
             is DetailEvent.ToggleDescription -> toggleDescription()
             is DetailEvent.LoadMoreComments -> loadMoreComments()
@@ -154,11 +163,12 @@ class DetailViewModel @Inject constructor(
             return
         }
         resetCommentCaches()
-        observeWatchStatus(url)
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isLoading = true,
+                    anime = null,
                     error = null,
                     animeUrl = url,
                     userRating = 0,
@@ -174,11 +184,13 @@ class DetailViewModel @Inject constructor(
                     deleteTarget = null,
                 )
             }
-            val result = getAnimeDetailUseCase(url)
+            val result = getAnimeDetailUseCase(url, savedNewsId)
             result.onSuccess { anime ->
+                observeWatchStatus(anime.url)
                 val isFav = favoriteRepository.isFavorite(anime.id)
+                val preview = anime.toPreview()
                 if (isFav) {
-                    favoriteRepository.updateMetadata(anime.toFavoritePreview(url))
+                    favoriteRepository.updateMetadata(preview)
                 }
                 _uiState.update {
                     it.copy(
@@ -191,22 +203,12 @@ class DetailViewModel @Inject constructor(
                 }
                 loadComments()
                 viewModelScope.launch {
-                    userListRepository.enrichPreview(
-                        animeUrl = url,
-                        preview = AnimePreview(
-                            id = anime.id,
-                            title = anime.title,
-                            titleOriginal = anime.titleOriginal,
-                            posterUrl = anime.posterUrl,
-                            episodeInfo = "",
-                            url = url,
-                        ),
-                    )
+                    userListRepository.enrichPreview(anime.url, preview)
                 }
             }
-            result.onError { _, msg ->
-                _uiState.update {
-                    it.copy(isLoading = false, error = msg ?: "Не удалось загрузить данные")
+            result.onError { cause, _ ->
+                detailLoadErrors(cause).collect { error ->
+                    _uiState.update { it.copy(isLoading = false, error = error) }
                 }
             }
             // Load watch progress after anime is set (suspend call outside inline lambda)
@@ -299,7 +301,7 @@ class DetailViewModel @Inject constructor(
 
     private fun toggleFavorite() {
         val anime = _uiState.value.anime ?: return
-        val preview = anime.toFavoritePreview(_uiState.value.animeUrl)
+        val preview = anime.toPreview()
         viewModelScope.launch {
             try {
                 val isFav = toggleFavoriteUseCase(anime.id, preview)
@@ -308,6 +310,44 @@ class DetailViewModel @Inject constructor(
                 throw error
             } catch (_: Exception) {
                 _effect.emit(DetailEffect.ShowSnackbar("Не удалось изменить избранное"))
+            }
+        }
+    }
+
+    private fun detailLoadErrors(cause: Throwable?): Flow<DetailLoadError> {
+        if (cause !is AnimeNotFoundException) return flowOf(DetailLoadError.Unavailable)
+        val newsId = cause.newsId ?: return flowOf(DetailLoadError.NotFound(emptyList()))
+        return combine(
+            favoriteRepository.isFavoriteFlow(newsId),
+            userListRepository.getStatusFlow(animeResolverPath(newsId)),
+        ) { isFavorite, status ->
+            DetailLoadError.NotFound(
+                buildList {
+                    if (isFavorite) add(MissingLibraryEntry.Favorite(newsId))
+                    if (status != null) add(MissingLibraryEntry.WatchList(newsId, status))
+                },
+            )
+        }
+    }
+
+    private fun removeMissingEntry(entry: MissingLibraryEntry) {
+        val state = _uiState.value
+        val missing = state.error as? DetailLoadError.NotFound ?: return
+        if (entry !in missing.entries || state.entryRemoval != EntryRemoval.Idle) return
+        _uiState.update { it.copy(entryRemoval = EntryRemoval.Removing) }
+        viewModelScope.launch {
+            try {
+                when (entry) {
+                    is MissingLibraryEntry.Favorite -> favoriteRepository.removeFavorite(entry.newsId)
+                    is MissingLibraryEntry.WatchList ->
+                        userListRepository.setStatus(animeResolverPath(entry.newsId), status = null, preview = null)
+                }
+                _uiState.update { it.copy(entryRemoval = EntryRemoval.Removed) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _uiState.update { it.copy(entryRemoval = EntryRemoval.Idle) }
+                _effect.emit(DetailEffect.ShowSnackbar("Не удалось убрать тайтл. Попробуйте ещё раз."))
             }
         }
     }
@@ -342,7 +382,7 @@ class DetailViewModel @Inject constructor(
         }
     }
 
-    private fun AnimeDetail.toFavoritePreview(url: String): AnimePreview = AnimePreview(
+    private fun AnimeDetail.toPreview(): AnimePreview = AnimePreview(
         id = id,
         title = title,
         titleOriginal = titleOriginal,
@@ -627,22 +667,10 @@ class DetailViewModel @Inject constructor(
     }
 
     private fun setWatchStatus(status: AnimeStatus?) {
-        val url = _uiState.value.animeUrl
-        if (url.isBlank()) return
-        val anime = _uiState.value.anime
-        val preview = anime?.let {
-            AnimePreview(
-                id = it.id,
-                title = it.title,
-                titleOriginal = it.titleOriginal,
-                posterUrl = it.posterUrl,
-                episodeInfo = it.episodeCount,
-                url = url,
-            )
-        }
+        val anime = _uiState.value.anime ?: return
         viewModelScope.launch {
             try {
-                userListRepository.setStatus(url, status, preview)
+                userListRepository.setStatus(anime.url, status, anime.toPreview())
             } catch (error: CancellationException) {
                 throw error
             } catch (e: Exception) {
