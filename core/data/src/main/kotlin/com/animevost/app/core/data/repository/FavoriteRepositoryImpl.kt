@@ -14,6 +14,7 @@ import com.animevost.app.core.domain.model.FavoriteEntry
 import com.animevost.app.core.domain.repository.FavoriteRepository
 import com.animevost.app.core.domain.util.Result
 import com.animevost.sdk.AnimeVostClient
+import com.animevost.sdk.error.AnimeVostHttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -52,34 +53,40 @@ class FavoriteRepositoryImpl @Inject constructor(
         favoriteDao.isFavoriteFlow(newsId)
 
     override suspend fun toggleFavorite(newsId: Int, preview: AnimePreview?): Boolean = favMutex.withLock {
-        if (isLoggedIn()) {
-            val accountId = requireNotNull(client.currentSession()?.userId) {
-                "Authenticated session has no user id"
-            }
-            ensureCacheBelongsTo(accountId)
-            val isFav = favoriteDao.isFavorite(newsId)
-            if (isFav) {
-                client.removeFavorite(newsId)
-            } else {
-                client.addFavorite(newsId)
-            }
-            if (isFav) {
-                favoriteDao.deleteByNewsId(newsId)
-            } else if (preview != null) {
-                favoriteDao.insert(preview.toFavoriteEntity())
-            }
-            setOwnerAccountId(accountId)
-            !isFav
+        val accountId = accountForFavoriteChange()
+        val wasFavorite = favoriteDao.isFavorite(newsId)
+        if (wasFavorite) {
+            if (accountId != null) client.removeFavorite(newsId)
+            favoriteDao.deleteByNewsId(newsId)
         } else {
-            val isFav = favoriteDao.isFavorite(newsId)
-            if (isFav) {
-                favoriteDao.deleteByNewsId(newsId)
-                false
-            } else {
-                if (preview != null) favoriteDao.insert(preview.toFavoriteEntity())
-                true
-            }
+            if (accountId != null) client.addFavorite(newsId)
+            if (preview != null) favoriteDao.insert(preview.toFavoriteEntity())
         }
+        if (accountId != null) setOwnerAccountId(accountId)
+        !wasFavorite
+    }
+
+    override suspend fun removeFavorite(newsId: Int) = favMutex.withLock {
+        val accountId = accountForFavoriteChange()
+        if (!favoriteDao.isFavorite(newsId)) return@withLock
+        if (accountId != null) {
+            try {
+                client.removeFavorite(newsId)
+            } catch (error: AnimeVostHttpException) {
+                if (error.statusCode != 404) throw error
+            }
+            // The site can return an ordinary HTML page after a removal. Confirm its result by ID.
+            check(fetchAllRemotePages().none { it.id == newsId }) { "Favorite removal was not confirmed" }
+            setOwnerAccountId(accountId)
+        }
+        favoriteDao.deleteByNewsId(newsId)
+    }
+
+    private suspend fun accountForFavoriteChange(): Int? {
+        if (!isLoggedIn()) return null
+        val accountId = requireNotNull(client.currentSession()?.userId) { "Authenticated session has no user id" }
+        ensureCacheBelongsTo(accountId)
+        return accountId
     }
 
     override suspend fun updateMetadata(preview: AnimePreview) {
@@ -210,7 +217,12 @@ class FavoriteRepositoryImpl @Inject constructor(
             val existing = previousMap[anime.id]
             val incoming = anime.toFavoriteEntity()
             incoming.copy(
-                addedAt = previousMap[anime.id]?.addedAt ?: System.currentTimeMillis(),
+                url = incoming.url.takeIf { extractAnimeNewsId(it) == anime.id }
+                    ?: existing?.url?.takeIf { extractAnimeNewsId(it) == anime.id }
+                    ?: incoming.url,
+                title = incoming.title.ifBlank { existing?.title.orEmpty() },
+                posterUrl = incoming.posterUrl.ifBlank { existing?.posterUrl.orEmpty() },
+                addedAt = existing?.addedAt ?: incoming.addedAt,
                 releaseStatus = incoming.releaseStatus.takeUnless { it == "UNKNOWN" }
                     ?: existing?.releaseStatus
                     ?: "UNKNOWN",

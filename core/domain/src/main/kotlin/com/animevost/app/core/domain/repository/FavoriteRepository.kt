@@ -27,6 +27,9 @@ interface FavoriteRepository {
      */
     suspend fun toggleFavorite(newsId: Int, preview: AnimePreview? = null): Boolean
 
+    /** Removes the saved favorite by its original ID, even if its detail page is gone. */
+    suspend fun removeFavorite(newsId: Int)
+
     /** Refreshes cached metadata when the favorite detail page provides newer values. */
     suspend fun updateMetadata(preview: AnimePreview)
 
