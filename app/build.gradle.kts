@@ -14,8 +14,8 @@ android {
         applicationId = "com.animevost.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 45
-        versionName = "1.7.21"
+        versionCode = 46
+        versionName = "1.7.22"
     }
 
     val releaseStoreFile = System.getenv("SIGNING_STORE_FILE")
