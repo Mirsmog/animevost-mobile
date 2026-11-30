@@ -12,6 +12,7 @@ import com.animevost.app.core.domain.model.AnimeStatus
 import com.animevost.app.core.domain.model.UserListEntry
 import com.animevost.app.core.domain.repository.AuthRepository
 import com.animevost.app.core.domain.repository.UserListRepository
+import com.animevost.app.core.domain.util.AnimeVostUrls.animeResolverPath
 import com.animevost.sdk.AnimeVostClient
 import com.animevost.sdk.model.UserProfile
 import com.animevost.sdk.model.UserProfileUpdate
@@ -310,7 +311,7 @@ class UserListRepositoryImpl @Inject constructor(
             if (existing.title.isNotBlank()) return
 
             val details = client.getAnimeDetails(animeResolverPath(newsId))
-            if (details.title.isBlank()) return
+            if (details.id != newsId || details.title.isBlank()) return
             mutex.withLock {
                 val current = dao.getByNewsId(newsId) ?: return@withLock
                 if (current.title.isNotBlank()) return@withLock

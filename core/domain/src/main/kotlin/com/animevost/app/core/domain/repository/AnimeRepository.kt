@@ -12,7 +12,7 @@ interface AnimeRepository {
     suspend fun getAnimeList(page: Int, filter: CatalogFilter): Result<List<AnimePreview>>
 
     /** Fetches full [AnimeDetail] for the given [url], or [Result.Error] on failure. */
-    suspend fun getAnimeDetail(url: String): Result<AnimeDetail>
+    suspend fun getAnimeDetail(url: String, newsId: Int? = null): Result<AnimeDetail>
 
     /** Searches for anime matching [query] on the given [page]. */
     suspend fun search(query: String, page: Int): Result<List<AnimePreview>>
@@ -26,3 +26,5 @@ interface AnimeRepository {
     /** Fetches a random anime URL from the site. */
     suspend fun getRandomAnimeUrl(): Result<String>
 }
+
+class AnimeNotFoundException(val newsId: Int?) : Exception("Аниме не найдено")

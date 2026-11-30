@@ -9,6 +9,6 @@ import javax.inject.Inject
 class GetAnimeDetailUseCase @Inject constructor(
     private val repository: AnimeRepository,
 ) {
-    suspend operator fun invoke(url: String): Result<AnimeDetail> =
-        repository.getAnimeDetail(url)
+    suspend operator fun invoke(url: String, newsId: Int? = null): Result<AnimeDetail> =
+        repository.getAnimeDetail(url, newsId)
 }

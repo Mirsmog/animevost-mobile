@@ -1,14 +1,18 @@
 package com.animevost.app.core.data.repository
 
+import com.animevost.app.core.data.sdk.toDomain
+import com.animevost.app.core.data.sdk.toSdk
 import com.animevost.app.core.domain.model.AnimeDetail
 import com.animevost.app.core.domain.model.AnimePreview
 import com.animevost.app.core.domain.model.CatalogFilter
 import com.animevost.app.core.domain.model.NavData
+import com.animevost.app.core.domain.repository.AnimeNotFoundException
 import com.animevost.app.core.domain.repository.AnimeRepository
+import com.animevost.app.core.domain.util.AnimeVostUrls.animeResolverPath
 import com.animevost.app.core.domain.util.Result
-import com.animevost.app.core.data.sdk.toDomain
-import com.animevost.app.core.data.sdk.toSdk
 import com.animevost.sdk.AnimeVostClient
+import com.animevost.sdk.error.AnimeVostHttpException
+import com.animevost.sdk.model.AnimeDetails
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,15 +46,31 @@ class AnimeRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun getAnimeDetail(url: String): Result<AnimeDetail> {
+    override suspend fun getAnimeDetail(url: String, newsId: Int?): Result<AnimeDetail> {
+        val path = normalizeAnimePath(url)
+        val expectedId = newsId?.takeIf { it > 0 } ?: extractAnimeNewsId(path)
         return try {
-            val details = client.getAnimeDetails(normalizeAnimePath(url))
+            val resolver = expectedId?.let(::animeResolverPath)
+            val details = findAnimeDetails(path, expectedId)
+                ?: resolver?.takeUnless { it == path }?.let { findAnimeDetails(it, expectedId) }
+                ?: throw AnimeNotFoundException(expectedId)
             Result.Success(details.toDomain(totalCommentPages = 1))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Result.Error(e, e.message)
         }
+    }
+
+    private suspend fun findAnimeDetails(path: String, expectedId: Int?): AnimeDetails? {
+        val details = try {
+            client.getAnimeDetails(path)
+        } catch (error: AnimeVostHttpException) {
+            if (error.statusCode == 404) return null
+            throw error
+        }
+        check(details.id > 0 && details.title.isNotBlank()) { "Не удалось загрузить страницу аниме" }
+        return details.takeIf { expectedId == null || it.id == expectedId }
     }
 
     override suspend fun search(query: String, page: Int): Result<List<AnimePreview>> {
